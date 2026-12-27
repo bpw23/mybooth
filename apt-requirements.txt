@@ -1,0 +1,3 @@
+libjpeg8-dev
+libfreetype6-dev
+libgphoto2-dev
