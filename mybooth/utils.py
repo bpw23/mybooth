@@ -1,3 +1,4 @@
+import copy
 import logging
 import time
 import os
@@ -7,6 +8,55 @@ import subprocess
 from threading import Event, Thread
 from urllib.request import Request, urlopen
 import urllib.error
+
+
+DEFAULT_CONFIG = {
+    "debug_mode": True,
+    "start_fullscreen": False,
+    "wait_seconds_before_capture": 5,
+    "countdown_style": "clock",
+    "focus_enabled": True,
+    "preview_fps": 5,
+    "focus_timeout": 5,
+    "camera_width": 3076,
+    "camera_height": 2314,
+    "job_timeout": 20,
+    "upload_timeout": 12,
+    "pic_save_filename_as_nr": False,
+    "show_picture_index": False,
+    "path_to_pics": "/Pictures/fotobox/",
+    "net_check_url": "http://www.google.com",
+    "net_check_timeout": 3,
+    "qr_download_enabled": True,
+    "ftp_server": "",
+    "ftp_user": "",
+    "ftp_pwd": "",
+    "ftp_retention_enabled": True,
+    "ftp_retention_days": 30,
+    "ftp_timeout": 10,
+    "startup_cleanup_timeout": 200,
+    "ftp_upload_path": "",
+    "ftp_download_base_url": "",
+    "image_logo": "logo.jpg",
+    "image_logo_x": 2000,
+    "image_logo_y": 1960,
+    "image_text": "Hier Text eingeben",
+    "image_text_font": "DancingScript-Bold.ttf",
+    "image_text_font_size": 100,
+    "image_text_color": [179, 161, 85, 255],
+    "image_text_x": 800,
+    "image_text_y": 2050,
+}
+
+
+def ensure_config(path_to_config="config.json"):
+    """Load config.json, creating it with DEFAULT_CONFIG if it does not exist."""
+    if os.path.exists(path_to_config):
+        return read_config(path_to_config)
+    config = copy.deepcopy(DEFAULT_CONFIG)
+    if write_config(path_to_config, config):
+        return config
+    return ""
 
 
 def read_config(path_to_config="config.json"):

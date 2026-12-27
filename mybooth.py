@@ -21,7 +21,7 @@ from mybooth.camera import cam_ctl
 from mybooth.demo_camera import DemoCamera
 from mybooth.display import show, draw_hud
 from mybooth.actions import SpriteAnimation, Countdown
-from mybooth.utils import net_ctl, log_setup, read_config
+from mybooth.utils import net_ctl, log_setup, ensure_config
     
 # init values
 objects = []
@@ -30,10 +30,12 @@ object_areas = []
 # resolve resources relative to the project, not the caller's working directory
 os.chdir(Path(__file__).resolve().parent)
 
-# read configuration file
-config = read_config('config.json')
+# read configuration file (create default config.json if missing)
+if not os.path.exists('config.json'):
+    print("INFO: config.json not found - creating default configuration.")
+config = ensure_config('config.json')
 if config == "":
-    print("ERROR: Configuration file couldn't be found!")
+    print("ERROR: Configuration file couldn't be read or created!")
     sys.exit(-1)
 
 # set logging
