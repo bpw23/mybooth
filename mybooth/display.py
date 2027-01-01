@@ -405,7 +405,7 @@ class draw_hud(object):
         if not info.get('connected'):
             draw_text('Kein beschreibbarer USB-Stick verbunden.', '', 24,
                       self._ACCENT, panel_x + 24, panel_y + 76, self.screen)
-            draw_text('Bilder werden im internen Speicher abgelegt.', '', 21,
+            draw_text(self.State_Machine.path_to_pics, '', 21,
                       self._MUTED, panel_x + 24, panel_y + 114, self.screen)
             return
 

@@ -13,7 +13,7 @@ import json
 import logging
 import subprocess
 from pathlib import Path
-from mybooth.control import init_gpio
+from mybooth.control import init_gpio, close_gpio
 from mybooth.qr_upload import gen_hash_filename, generate_qr_code, ftp_upload 
 from mybooth.pic_utils import write_exif, process_pic
 from mybooth.states import JobTimeout, StateMachine
@@ -71,6 +71,16 @@ else:
 # set framerate setting
 FPS = 60                        #frames per second setting
 fpsClock = pygame.time.Clock()
+MOUSE_HIDDEN_STATES = {'countdown', 'take_photo', 'processing', 'upload'}
+
+
+def _mouse_visible_for_state(state, debug):
+    if state == 'settings':
+        return True
+    if state in MOUSE_HIDDEN_STATES:
+        return False
+    return debug
+
       
 # set pygame screen mode
 logger.info('SCREEN: setting up screen')
@@ -103,6 +113,7 @@ if set_debug:
 run = True
 shutdown = False
 restart = False
+mouse_visible = None
 
 try:
     while run:
@@ -122,28 +133,15 @@ try:
             if event.type == pygame.KEYDOWN:
                 # debug mode on/off
                 if event.key == pygame.K_d:
-                    if set_debug:
-                        set_debug = False
+                    set_debug = not set_debug
+                    if not set_debug:
                         hud.close_help()
                         hud.close_usb()
                         hud.close_wifi()
-                        pygame.mouse.set_visible(False)
-                    else:
-                        set_debug = True
-                        pygame.mouse.set_visible(True)
 
                 # fullscreen toggle
                 if event.key == pygame.K_f:
                     pygame.display.toggle_fullscreen()
-                    w = pygame.display.Info().current_w
-                    h = pygame.display.Info().current_h
-                    w_w, h_w = pygame.display.get_surface().get_size()
-                    # compare screen and surface sizes to get fullscreen or window mode
-                    #logger.debug(f"Display info: {pygame.display.get_window_size()}") <- work @ pygame 2.0
-                    if w == w_w:            # does not work, better check window size
-                        pygame.mouse.set_visible(False)
-                    else:
-                        pygame.mouse.set_visible(True)
 
             # if any mouse button is pressed
             if event.type == pygame.MOUSEBUTTONDOWN:
@@ -260,7 +258,6 @@ try:
 
             if (sm.active_state == "init") and ((event.type == KEYDOWN and event.key == K_RETURN) or (event.type==USEREVENT and event.button==16)):
                 sm.activate("countdown")
-                pygame.mouse.set_visible(False)
 
         #update background screen depending on state
         try:
@@ -271,6 +268,14 @@ try:
             time.sleep(4)
             run = False
             restart = True
+
+        desired_mouse_visible = _mouse_visible_for_state(sm.active_state, set_debug)
+        if desired_mouse_visible != mouse_visible:
+            try:
+                pygame.mouse.set_visible(desired_mouse_visible)
+            except Exception:
+                pass
+            mouse_visible = desired_mouse_visible
 
         # set/get framerate
         time_passed = fpsClock.tick(FPS) / 1000.0
@@ -300,10 +305,10 @@ if shutdown and not demo_mode:
 else:
     sm.activate("quit")
     
+close_gpio()
 sm.close()
 camera.close()
 netctl.quit()
-#GPIO.cleanup() # Clean up
 logger.info("mybooth quit --------------------------------------------------")
 
 if restart:

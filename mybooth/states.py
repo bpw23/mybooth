@@ -56,6 +56,10 @@ class StateMachine(object):
         self.ftp_info = None
         self.settings_status = ''
         self._settings_dirty = False
+        self._main_usb_present = None
+        self._main_usb_check_next = 0.0
+        self._show_net_connected = None
+        self._show_net_check_next = 0.0
 
     def _collect_abandoned_ftp_jobs(self):
         for job in list(self._abandoned_ftp_jobs):
@@ -183,6 +187,14 @@ class StateMachine(object):
                          self.settings_status,
                          self._job_kind in _SETTINGS_FTP_JOB_KINDS)
         self._settings_dirty = False
+
+    def _draw_main(self, usb_present):
+        self._main_usb_present = usb_present
+        if usb_present:
+            self.show.screen(self.screen, 'main', '')
+        else:
+            self.show.screen(self.screen, 'main', '', 'onlyqr')
+        self._main_usb_check_next = time.monotonic() + 0.5
 
     def _request_ftp_info(self):
         if self.config.get('demo_mode'):
@@ -357,10 +369,7 @@ class StateMachine(object):
         elif state == 'main':
             pygame.event.set_allowed(pygame.USEREVENT)
             self.active_state = 'main'
-            if path_to_usb_drive() == '':
-                self.show.screen(self.screen, 'main', '', 'onlyqr')
-            else:
-                self.show.screen(self.screen, 'main', '')
+            self._draw_main(bool(path_to_usb_drive()))
 
         elif state == 'take_photo':
             self.active_state = 'take_photo'
@@ -412,6 +421,8 @@ class StateMachine(object):
             self.active_state = 'show_pic'
             try:
                 self.show.screen(self.screen, 'show', self.last_pic, self.pic_nr)
+                self._show_net_connected = self.net.check_connection()
+                self._show_net_check_next = time.monotonic() + 1.0
             except Exception as exc:
                 self.logger.error(f'SHOW: Could not display picture {self.last_pic}: {exc}')
                 return self.activate('error')
@@ -526,23 +537,27 @@ class StateMachine(object):
         return True
 
     def update(self):
-        '''Update backgrounds and collect finished background jobs.'''
+        '''Poll jobs and redraw only when displayed information changes.'''
         self._collect_abandoned_ftp_jobs()
         if self._job_kind in _SETTINGS_FTP_JOB_KINDS:
             self._poll_settings_job()
-        if self.active_state == 'show_pic':
-            self.show.screen(self.screen, 'show', self.last_pic, self.pic_nr)
-        elif self.active_state == 'usb_check':
+        if self.active_state == 'usb_check':
             self._update_usb_check()
         elif self.active_state == 'startup':
             self._finish_startup_job()
-        elif self.active_state == 'init':
-            self.show.screen(self.screen, 'init')
         elif self.active_state == 'main':
-            if path_to_usb_drive() == '':
-                self.show.screen(self.screen, 'main', '', 'onlyqr')
-            else:
-                self.show.screen(self.screen, 'main', '')
+            if time.monotonic() >= self._main_usb_check_next:
+                self._main_usb_check_next = time.monotonic() + 0.5
+                usb_present = bool(path_to_usb_drive())
+                if usb_present != self._main_usb_present:
+                    self._draw_main(usb_present)
+        elif self.active_state == 'show_pic':
+            if time.monotonic() >= self._show_net_check_next:
+                self._show_net_check_next = time.monotonic() + 1.0
+                connected = self.net.check_connection()
+                if connected != self._show_net_connected:
+                    self._show_net_connected = connected
+                    self.show.screen(self.screen, 'show', self.last_pic, self.pic_nr)
         elif self.active_state == 'upload':
             self._finish_upload_job()
         elif self.active_state == 'countdown':
@@ -554,8 +569,6 @@ class StateMachine(object):
             self._finish_capture_job()
         elif self.active_state == 'processing':
             self._finish_processing_job()
-        elif self.active_state == 'qr_download':
-            self.show.screen(self.screen, 'qr_download')
         elif self.active_state == 'settings':
             if self._settings_dirty:
                 self._draw_settings()
