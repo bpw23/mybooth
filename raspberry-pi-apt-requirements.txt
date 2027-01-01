@@ -9,7 +9,6 @@ python3-qrcode
 python3-rpi.gpio
 python3-gphoto2
 gphoto2
-libgphoto2-6
 libgphoto2-dev
 pkg-config
 libjpeg-dev

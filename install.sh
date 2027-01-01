@@ -55,6 +55,22 @@ for group in gpio plugdev dialout; do
     fi
 done
 
+# GVFS can claim the camera before mybooth and cause "Could not claim the USB device".
+# Mask only this user's monitor; other GVFS backends remain untouched.
+if [[ -S "$USER_RUNTIME_DIR/bus" ]]; then
+    sudo -u "$RUN_USER" env \
+        XDG_RUNTIME_DIR="$USER_RUNTIME_DIR" \
+        DBUS_SESSION_BUS_ADDRESS="unix:path=$USER_RUNTIME_DIR/bus" \
+        systemctl --user mask --now gvfs-gphoto2-volume-monitor.service >/dev/null 2>&1 || true
+fi
+sudo -u "$RUN_USER" mkdir -p "$USER_SYSTEMD_DIR"
+sudo -u "$RUN_USER" ln -sfn /dev/null "$USER_SYSTEMD_DIR/gvfs-gphoto2-volume-monitor.service"
+
+# Apply the libgphoto2 udev rules without retriggering all USB devices.
+if command -v udevadm >/dev/null 2>&1; then
+    sudo udevadm control --reload-rules
+fi
+
 echo "Kopiere Anwendung nach $INSTALL_DIR ..."
 sudo mkdir -p "$INSTALL_DIR"
 if [[ "$(readlink -f "$SOURCE_DIR")" != "$(readlink -f "$INSTALL_DIR")" ]]; then
@@ -173,4 +189,5 @@ echo "User-Service: $USER_SERVICE_FILE (Restart=on-failure)"
 echo "Status: systemctl --user status mybooth.service"
 echo "Desktop: $DESKTOP_FILE"
 echo "Log: $INSTALL_DIR/mybooth.log"
+echo "Hinweis: Bitte einmal neu starten, damit die USB-Gruppenrechte und GVFS-Maskierung vollständig greifen."
 echo "Kamera: gphoto2 --auto-detect && gphoto2 --list-config"

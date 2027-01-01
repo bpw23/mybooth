@@ -34,7 +34,7 @@ Autostart und Log:
 
 Der Autostart verwendet die laufende grafische Desktop-Sitzung; eine separate `DISPLAY`- oder `XAUTHORITY`-Konfiguration ist nicht erforderlich.
 
-Für die Kamera werden die udev-Regeln von `libgphoto2` und die Debian-Paket-Bindings `python3-gphoto2` benötigt. Der Installer prüft den Import der Bindings in der Python-Umgebung. Kamera und Config-Widgets können mit `gphoto2 --auto-detect` und `gphoto2 --list-config` geprüft werden.
+Für die Kamera werden die udev-Regeln von `libgphoto2` und die Debian-Paket-Bindings `python3-gphoto2` benötigt. Der Installer prüft den Import der Bindings in der Python-Umgebung und lädt die udev-Regeln neu. Der GVFS-gphoto2-Monitor wird für den Installationsbenutzer maskiert, damit er die Kamera nicht vor mybooth belegt; andere GVFS-Funktionen bleiben unverändert. Nach der Installation einmal neu starten, damit die `plugdev`- und `dialout`-Gruppenrechte sowie die Maskierung vollständig greifen. Kamera und Config-Widgets können mit `gphoto2 --auto-detect` und `gphoto2 --list-config` geprüft werden.
 
 ## Desktop-Starter
 
