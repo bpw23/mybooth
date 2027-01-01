@@ -2,20 +2,50 @@
 # Install mybooth on Raspberry Pi OS (Bookworm or newer).
 set -euo pipefail
 
+# Box-drawing helper for information and prompts; wraps long lines.
+box() {
+  local w=60
+  local text="$1"
+  local fill chunk
+  printf -v fill '%*s' "$((w + 2))" ''
+  fill="${fill// /─}"
+  printf '┌%s┐\n' "$fill"
+  while (( ${#text} > w )); do
+    chunk="${text:0:w}"
+    if [[ "$chunk" == *" "* ]]; then
+      chunk="${chunk% *}"
+    fi
+    printf '│ %-*s │\n' "$w" "$chunk"
+    text="${text#"$chunk"}"
+    text="${text# }"
+  done
+  if [[ -n "$text" ]]; then
+    printf '│ %-*s │\n' "$w" "$text"
+  fi
+  printf '└%s┘\n' "$fill"
+}
+
+msg() {
+  local icon="$1"
+  shift
+  box "$icon $*"
+}
+
 SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+LOCAL_SOURCE_DIR="$SOURCE_DIR"
 INSTALL_DIR="${1:-/opt/mybooth}"
 RUN_USER="${SUDO_USER:-${USER:-}}"
 
 if [[ -z "$RUN_USER" || "$RUN_USER" == "root" ]]; then
-    echo "Bitte als normaler Benutzer ausfuehren; sudo wird fuer die Installation verwendet." >&2
+    msg "❌" "Bitte als normaler Benutzer ausfuehren; sudo wird fuer die Installation verwendet." >&2
     exit 1
 fi
 if ! [[ "$RUN_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
-    echo "Ungueltiger Benutzername: $RUN_USER" >&2
+    msg "❌" "Ungueltiger Benutzername: $RUN_USER" >&2
     exit 1
 fi
 if ! command -v sudo >/dev/null 2>&1; then
-    echo "sudo wird fuer die Installation benoetigt." >&2
+    msg "❌" "sudo wird fuer die Installation benoetigt." >&2
     exit 1
 fi
 
@@ -30,14 +60,31 @@ LOCK_FILE="$RUN_HOME/.mybooth.lock"
 USER_SYSTEMD_DIR="$RUN_HOME/.config/systemd/user"
 USER_SERVICE_FILE="$USER_SYSTEMD_DIR/mybooth.service"
 
+msg "⚙️" "Pruefe Installer-Voraussetzungen ..."
+sudo apt-get update
+sudo apt-get install -y git
+
+UPDATE_DIR="$(mktemp -d)"
+trap 'rm -rf "$UPDATE_DIR"' EXIT
+msg "⬇️" "Lade neuesten Stand von GitHub (bpw23/mybooth/master) ..."
+if ! git clone --depth 1 --single-branch --branch master \
+    https://github.com/bpw23/mybooth.git "$UPDATE_DIR/source"; then
+    msg "❌" "GitHub-Update fehlgeschlagen; Installation abgebrochen." >&2
+    exit 1
+fi
+SOURCE_DIR="$UPDATE_DIR/source"
+GITHUB_SHA="$(git -C "$SOURCE_DIR" rev-parse HEAD)"
+GITHUB_VERSION="$(git -C "$SOURCE_DIR" log -1 --format='%h %s')"
+msg "🏷️" "GitHub-Version: $GITHUB_VERSION"
+msg "🏷️" "GitHub-Commit: $GITHUB_SHA"
+
 mapfile -t APT_PACKAGES < <(sed '/^[[:space:]]*#/d;/^[[:space:]]*$/d' "$SOURCE_DIR/raspberry-pi-apt-requirements.txt")
 if ((${#APT_PACKAGES[@]} == 0)); then
-    echo "Keine Systempakete in raspberry-pi-apt-requirements.txt gefunden." >&2
+    msg "❌" "Keine Systempakete in raspberry-pi-apt-requirements.txt gefunden." >&2
     exit 1
 fi
 
-echo "Installiere Systempakete ..."
-sudo apt-get update
+msg "📦" "Installiere Systempakete ..."
 sudo apt-get install -y "${APT_PACKAGES[@]}"
 
 DESKTOP_DIR="$(sudo -u "$RUN_USER" env HOME="$RUN_HOME" xdg-user-dir DESKTOP 2>/dev/null || true)"
@@ -49,6 +96,7 @@ if [[ -z "$DESKTOP_DIR" || "$DESKTOP_DIR" != /* ]]; then
 fi
 DESKTOP_FILE="$DESKTOP_DIR/mybooth.desktop"
 
+msg "🔌" "Richte USB-/GPIO-Rechte ein ..."
 for group in gpio plugdev dialout; do
     if getent group "$group" >/dev/null; then
         sudo usermod -a -G "$group" "$RUN_USER"
@@ -71,7 +119,7 @@ if command -v udevadm >/dev/null 2>&1; then
     sudo udevadm control --reload-rules
 fi
 
-echo "Kopiere Anwendung nach $INSTALL_DIR ..."
+msg "📁" "Kopiere Anwendung nach $INSTALL_DIR ..."
 sudo mkdir -p "$INSTALL_DIR"
 if [[ "$(readlink -f "$SOURCE_DIR")" != "$(readlink -f "$INSTALL_DIR")" ]]; then
     sudo rsync -a \
@@ -86,24 +134,27 @@ if [[ "$(readlink -f "$SOURCE_DIR")" != "$(readlink -f "$INSTALL_DIR")" ]]; then
         "$SOURCE_DIR/" "$INSTALL_DIR/"
 fi
 if [[ ! -f "$INSTALL_DIR/config.json" ]]; then
-    if [[ ! -f "$SOURCE_DIR/config.json" ]]; then
-        echo "Keine config.json zum Kopieren gefunden." >&2
-        exit 1
+    if [[ -f "$LOCAL_SOURCE_DIR/config.json" ]]; then
+        sudo cp "$LOCAL_SOURCE_DIR/config.json" "$INSTALL_DIR/config.json"
+    elif [[ -f "$SOURCE_DIR/config.json" ]]; then
+        sudo cp "$SOURCE_DIR/config.json" "$INSTALL_DIR/config.json"
+    else
+        msg "ℹ️" "Keine config.json gefunden; eine Standardkonfiguration wird beim ersten Start erstellt."
     fi
-    sudo cp "$SOURCE_DIR/config.json" "$INSTALL_DIR/config.json"
 fi
 sudo chown -R "$RUN_USER:$RUN_GROUP" "$INSTALL_DIR"
 
 if [[ ! -x "$VENV_DIR/bin/python" ]]; then
-    echo "Erstelle Python-Umgebung ..."
+    msg "🐍" "Erstelle Python-Umgebung ..."
     sudo -u "$RUN_USER" python3 -m venv --system-site-packages "$VENV_DIR"
 fi
 
-echo "Installiere Python-Abhaengigkeiten ..."
+msg "📦" "Installiere Python-Pakete ..."
 sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --upgrade pip setuptools wheel
 sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check -r "$INSTALL_DIR/requirements.txt"
+msg "📷" "Pruefe gphoto2-Python-Bindings ..."
 if ! sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -c 'import gphoto2 as gp; gp.Camera; gp.check_result'; then
-    echo "gphoto2 Python-Bindings sind nicht verfuegbar oder nicht kompatibel." >&2
+    msg "❌" "gphoto2 Python-Bindings sind nicht verfuegbar oder nicht kompatibel." >&2
     exit 1
 fi
 
@@ -111,13 +162,13 @@ sudo -u "$RUN_USER" mkdir -p "$RUN_HOME/Pictures/fotobox/raw" "$RUN_HOME/Picture
 
 # Remove the old system service so it cannot start a second instance.
 if [[ -f "$OLD_SERVICE_FILE" ]]; then
-    echo "Entferne alten mybooth-systemd-Dienst ..."
+    msg "⚠️" "Entferne alten mybooth-systemd-Dienst ..."
     sudo systemctl disable --now mybooth.service >/dev/null 2>&1 || true
     sudo rm -f "$OLD_SERVICE_FILE"
     sudo systemctl daemon-reload >/dev/null 2>&1 || true
 fi
 
-echo "Erstelle systemd-User-Dienst (Restart=on-failure) ..."
+msg "⚙️" "Erstelle systemd-User-Dienst (Restart=on-failure) ..."
 USER_SERVICE_TMP="$(mktemp)"
 cat >"$USER_SERVICE_TMP" <<EOF
 [Unit]
@@ -138,7 +189,7 @@ sudo -u "$RUN_USER" mkdir -p "$USER_SYSTEMD_DIR"
 sudo -u "$RUN_USER" install -m 644 "$USER_SERVICE_TMP" "$USER_SERVICE_FILE"
 rm -f "$USER_SERVICE_TMP"
 
-echo "Erstelle Desktop-Starter und Autostart mit Kamera-Icon ..."
+msg "🖥️" "Erstelle Desktop-Starter und Autostart mit Kamera-Icon ..."
 DESKTOP_TMP="$(mktemp)"
 cat >"$DESKTOP_TMP" <<EOF
 [Desktop Entry]
@@ -179,15 +230,18 @@ if [[ -S "$USER_RUNTIME_DIR/bus" ]]; then
         systemctl --user daemon-reload >/dev/null 2>&1 || true
 fi
 
-echo "Installation abgeschlossen."
+msg "🏷️" "Installierte GitHub-Version: $GITHUB_VERSION"
+msg "✅" "Installation abgeschlossen."
 if [[ "${2:-}" == "--no-start" ]]; then
-    echo "Autostart wurde nicht eingerichtet (--no-start)."
+    msg "ℹ️" "Autostart wurde nicht eingerichtet (--no-start)."
 else
-    echo "Autostart: $AUTOSTART_FILE"
+    msg "🖥️" "Autostart: $AUTOSTART_FILE"
 fi
-echo "User-Service: $USER_SERVICE_FILE (Restart=on-failure)"
-echo "Status: systemctl --user status mybooth.service"
-echo "Desktop: $DESKTOP_FILE"
-echo "Log: $INSTALL_DIR/mybooth.log"
-echo "Hinweis: Bitte einmal neu starten, damit die USB-Gruppenrechte und GVFS-Maskierung vollständig greifen."
-echo "Kamera: gphoto2 --auto-detect && gphoto2 --list-config"
+msg "⚙️" "User-Service: $USER_SERVICE_FILE (Restart=on-failure)"
+msg "🚀" "Start: systemctl --user start mybooth.service"
+msg "🐍" "Direktstart: $VENV_DIR/bin/python $INSTALL_DIR/mybooth.py"
+msg "ℹ️" "Status: systemctl --user status mybooth.service"
+msg "🖥️" "Desktop: $DESKTOP_FILE"
+msg "📄" "Log: $INSTALL_DIR/mybooth.log"
+msg "⚠️" "Hinweis: Bitte einmal neu starten, damit die USB-Gruppenrechte und GVFS-Maskierung vollständig greifen."
+msg "📷" "Kamera: gphoto2 --auto-detect && gphoto2 --list-config"

@@ -17,7 +17,7 @@ Voraussetzung ist Raspberry Pi OS Bookworm oder neuer mit Desktop und eine per U
 ./install.sh
 ```
 
-Der Installer installiert die Systempakete, eine Python-Umgebung unter `/opt/mybooth`, die USB-/GPIO-Rechte und einen Autostart-Eintrag für die grafische Desktop-Sitzung. Bestehende `config.json`-, `counter.json`- und `uploaded_files.json`-Dateien werden beim Aktualisieren nicht überschrieben. Ein alter `mybooth`-systemd-Dienst wird deaktiviert und entfernt.
+Der Installer lädt bei jedem Start den aktuellen `master`-Stand von GitHub und zeigt Commit und Commit-Meldung als Versionskennzeichnung an. Lokale Codeänderungen werden dabei nicht übernommen. Bestehende `config.json`-, `counter.json`- und `uploaded_files.json`-Dateien werden nicht überschrieben; fehlt eine Konfiguration, wird beim ersten Start eine Standardkonfiguration erstellt. Der Installer installiert die Systempakete, eine Python-Umgebung unter `/opt/mybooth`, die USB-/GPIO-Rechte und einen Autostart-Eintrag für die grafische Desktop-Sitzung. Ein alter `mybooth`-systemd-Dienst wird deaktiviert und entfernt.
 
 Optional mit eigenem Installationsverzeichnis und ohne Autostart-Eintrag (der Desktop-Link bleibt erhalten):
 
@@ -33,6 +33,16 @@ Autostart und Log:
 ```
 
 Der Autostart verwendet die laufende grafische Desktop-Sitzung; eine separate `DISPLAY`- oder `XAUTHORITY`-Konfiguration ist nicht erforderlich.
+
+Die installierte Anwendung mit ihrer Python-Umgebung starten:
+
+```bash
+systemctl --user start mybooth.service
+# alternativ direkt:
+/opt/mybooth/.venv/bin/python /opt/mybooth/mybooth.py
+```
+
+Nicht mit dem System-Python aus einem Downloadordner wie `~/Downloads/mybooth` starten; dabei werden die in `/opt/mybooth/.venv` installierten Pakete nicht gefunden.
 
 Für die Kamera werden die udev-Regeln von `libgphoto2` und die Debian-Paket-Bindings `python3-gphoto2` benötigt. Der Installer prüft den Import der Bindings in der Python-Umgebung und lädt die udev-Regeln neu. Der GVFS-gphoto2-Monitor wird für den Installationsbenutzer maskiert, damit er die Kamera nicht vor mybooth belegt; andere GVFS-Funktionen bleiben unverändert. Nach der Installation einmal neu starten, damit die `plugdev`- und `dialout`-Gruppenrechte sowie die Maskierung vollständig greifen. Kamera und Config-Widgets können mit `gphoto2 --auto-detect` und `gphoto2 --list-config` geprüft werden.
 
