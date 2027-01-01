@@ -7,6 +7,7 @@ python3-pil
 python3-piexif
 python3-qrcode
 python3-rpi.gpio
+python3-gphoto2
 gphoto2
 libgphoto2-6
 libgphoto2-dev
@@ -17,3 +18,4 @@ libltdl7
 libexif12
 rsync
 util-linux
+xdg-user-dirs

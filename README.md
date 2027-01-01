@@ -34,11 +34,11 @@ Autostart und Log:
 
 Der Autostart verwendet die laufende grafische Desktop-Sitzung; eine separate `DISPLAY`- oder `XAUTHORITY`-Konfiguration ist nicht erforderlich.
 
-Für die Kamera werden die udev-Regeln von `libgphoto2` benötigt. Die Kamera und deren Config-Widgets können mit `gphoto2 --auto-detect` und `gphoto2 --list-config` geprüft werden.
+Für die Kamera werden die udev-Regeln von `libgphoto2` und die Debian-Paket-Bindings `python3-gphoto2` benötigt. Der Installer prüft den Import der Bindings in der Python-Umgebung. Kamera und Config-Widgets können mit `gphoto2 --auto-detect` und `gphoto2 --list-config` geprüft werden.
 
 ## Desktop-Starter
 
-Der Installer legt `mybooth.desktop` im Desktop-Verzeichnis des Installationsbenutzers an (`~/Desktop` beziehungsweise `~/desktop`) und einen entsprechenden Eintrag in `~/.config/autostart/`. Das Icon verwendet `images/camera2.png`. Desktop-Starter und Autostart verwenden dieselbe `flock`-Sperre; schon laufende Instanzen werden dadurch nicht doppelt gestartet.
+Der Installer legt `mybooth.desktop` im konfigurierten XDG-Desktop-Verzeichnis des Installationsbenutzers an (üblicherweise `~/Desktop` beziehungsweise `~/desktop`) und einen entsprechenden Eintrag in `~/.config/autostart/`. Das Icon verwendet `images/camera2.png`. Desktop-Starter und Autostart verwenden dieselbe `flock`-Sperre; schon laufende Instanzen werden dadurch nicht doppelt gestartet.
 
 ## USB-Hinweis beim Start
 

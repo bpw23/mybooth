@@ -23,11 +23,7 @@ RUN_GROUP="$(id -gn "$RUN_USER")"
 RUN_HOME="$(getent passwd "$RUN_USER" | cut -d: -f6)"
 VENV_DIR="$INSTALL_DIR/.venv"
 OLD_SERVICE_FILE="/etc/systemd/system/mybooth.service"
-DESKTOP_DIR="$RUN_HOME/Desktop"
-if [[ -d "$RUN_HOME/desktop" && ! -d "$DESKTOP_DIR" ]]; then
-    DESKTOP_DIR="$RUN_HOME/desktop"
-fi
-DESKTOP_FILE="$DESKTOP_DIR/mybooth.desktop"
+USER_RUNTIME_DIR="/run/user/$(id -u "$RUN_USER")"
 AUTOSTART_DIR="$RUN_HOME/.config/autostart"
 AUTOSTART_FILE="$AUTOSTART_DIR/mybooth.desktop"
 LOCK_FILE="$RUN_HOME/.mybooth.lock"
@@ -43,6 +39,15 @@ fi
 echo "Installiere Systempakete ..."
 sudo apt-get update
 sudo apt-get install -y "${APT_PACKAGES[@]}"
+
+DESKTOP_DIR="$(sudo -u "$RUN_USER" env HOME="$RUN_HOME" xdg-user-dir DESKTOP 2>/dev/null || true)"
+if [[ -z "$DESKTOP_DIR" || "$DESKTOP_DIR" != /* ]]; then
+    DESKTOP_DIR="$RUN_HOME/Desktop"
+    if [[ -d "$RUN_HOME/desktop" && ! -d "$DESKTOP_DIR" ]]; then
+        DESKTOP_DIR="$RUN_HOME/desktop"
+    fi
+fi
+DESKTOP_FILE="$DESKTOP_DIR/mybooth.desktop"
 
 for group in gpio plugdev dialout; do
     if getent group "$group" >/dev/null; then
@@ -81,6 +86,10 @@ fi
 echo "Installiere Python-Abhaengigkeiten ..."
 sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --upgrade pip setuptools wheel
 sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check -r "$INSTALL_DIR/requirements.txt"
+if ! sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -c 'import gphoto2 as gp; gp.Camera; gp.check_result'; then
+    echo "gphoto2 Python-Bindings sind nicht verfuegbar oder nicht kompatibel." >&2
+    exit 1
+fi
 
 sudo -u "$RUN_USER" mkdir -p "$RUN_HOME/Pictures/fotobox/raw" "$RUN_HOME/Pictures/fotobox/complete"
 
@@ -138,11 +147,19 @@ else
 fi
 rm -f "$DESKTOP_TMP"
 if command -v gio >/dev/null 2>&1; then
-    sudo -u "$RUN_USER" gio set "$DESKTOP_FILE" metadata::trusted true >/dev/null 2>&1 || true
+    if [[ -S "$USER_RUNTIME_DIR/bus" ]]; then
+        sudo -u "$RUN_USER" env \
+            XDG_RUNTIME_DIR="$USER_RUNTIME_DIR" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=$USER_RUNTIME_DIR/bus" \
+            gio set "$DESKTOP_FILE" metadata::trusted true >/dev/null 2>&1 || true
+    elif command -v dbus-run-session >/dev/null 2>&1; then
+        sudo -u "$RUN_USER" env HOME="$RUN_HOME" \
+            dbus-run-session -- gio set "$DESKTOP_FILE" metadata::trusted true >/dev/null 2>&1 || true
+    fi
 fi
 
-if [[ -S "/run/user/$(id -u "$RUN_USER")/bus" ]]; then
-    sudo -u "$RUN_USER" XDG_RUNTIME_DIR="/run/user/$(id -u "$RUN_USER")" \
+if [[ -S "$USER_RUNTIME_DIR/bus" ]]; then
+    sudo -u "$RUN_USER" XDG_RUNTIME_DIR="$USER_RUNTIME_DIR" \
         systemctl --user daemon-reload >/dev/null 2>&1 || true
 fi
 
