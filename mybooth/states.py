@@ -196,6 +196,21 @@ class StateMachine(object):
             self.show.screen(self.screen, 'main', '', 'onlyqr')
         self._main_usb_check_next = time.monotonic() + 0.5
 
+    def redraw_current(self):
+        """Redraw the current state without starting or restarting jobs."""
+        state = self.active_state
+        if state == 'main':
+            self._draw_main(bool(path_to_usb_drive()))
+        elif state == 'show_pic':
+            self.show.screen(self.screen, 'show', self.last_pic, self.pic_nr)
+        elif state == 'settings':
+            self._draw_settings()
+        elif state == 'processing':
+            self.show.screen(self.screen, 'processing', self.pic_nr)
+        elif state in ('usb_check', 'startup', 'init', 'take_photo', 'countdown',
+                       'upload', 'qr_download', 'error', 'quit', 'shutdown'):
+            self.show.screen(self.screen, state)
+
     def _request_ftp_info(self):
         if self.config.get('demo_mode'):
             self.settings_status = 'FTP ist im Demo-Modus deaktiviert.'
@@ -424,7 +439,7 @@ class StateMachine(object):
                 self._show_net_connected = self.net.check_connection()
                 self._show_net_check_next = time.monotonic() + 1.0
             except Exception as exc:
-                self.logger.error(f'SHOW: Could not display picture {self.last_pic}: {exc}')
+                self.logger.exception(f'SHOW: Could not display picture {self.last_pic}: {exc}')
                 return self.activate('error')
             pygame.event.set_allowed(pygame.USEREVENT)
 

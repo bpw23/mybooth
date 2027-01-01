@@ -274,6 +274,57 @@ class draw_hud(object):
     def close_usb(self):
         self.usb_open = False
 
+    def popup_open(self):
+        return self.help_open or self.usb_open or self.wifi_open
+
+    def _close_popups(self):
+        self.close_help()
+        self.close_usb()
+        self.close_wifi()
+
+    def handle_event(self, event):
+        """Handle popup events before state-specific input handling."""
+        if not self.popup_open():
+            return False
+
+        if event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            self._close_popups()
+            return True
+        if event.type == pygame.MOUSEBUTTONDOWN:
+            return True
+        if event.type != pygame.MOUSEBUTTONUP:
+            return False
+        if event.button != 1:
+            return True
+
+        if self.wifi_open:
+            panel_rect = self.wifi_panel_rect
+            close_rect = self.wifi_close_rect
+            close_popup = self.close_wifi
+            toggle_rect = self.wlan_rect
+        elif self.usb_open:
+            panel_rect = self.usb_panel_rect
+            close_rect = self.usb_close_rect
+            close_popup = self.close_usb
+            toggle_rect = self.usb_pill_rect
+        else:
+            panel_rect = self.help_panel_rect
+            close_rect = self.help_close_rect
+            close_popup = self.close_help
+            toggle_rect = self.help_rect
+
+        if close_rect is not None and close_rect.collidepoint(event.pos):
+            close_popup()
+            return True
+        if panel_rect is not None and panel_rect.collidepoint(event.pos):
+            return True
+
+        close_popup()
+        # Do not immediately reopen a popup through its active toggle button.
+        if toggle_rect is not None and toggle_rect.collidepoint(event.pos):
+            return True
+        return False
+
     def _sys_font(self, size):
         if size not in self._sys_fonts:
             self._sys_fonts[size] = pygame.font.SysFont("", size)
@@ -865,7 +916,11 @@ class show(object):
                 if target_w > int(w * 0.94):
                     target_w = max(1, int(w * 0.94))
                     target_h = max(1, int(target_w / self.pic_format))
-                self.picture = pygame.transform.smoothscale(raw_pic, (target_w, target_h))
+                try:
+                    self.picture = pygame.transform.smoothscale(raw_pic, (target_w, target_h))
+                except Exception as exc:
+                    self.logger.warning(f"SHOW: smoothscale failed ({exc}); using scale fallback")
+                    self.picture = pygame.transform.scale(raw_pic, (target_w, target_h))
                 self.pic_size = self.picture.get_rect().size
 
             font2 = _make_font("Amatic-Bold.ttf", int(95 * scale))
@@ -995,17 +1050,15 @@ class show(object):
         elif screentype == "quit":
             font2 = _make_font("Amatic-Bold.ttf", int(120 * scale))
             screen.fill((0, 0, 0))
-            text_main = font2.render("Beende  Programm,  bitte  warten...", 1, (255, 255, 255))
+            text_main = font2.render("Beende  die  Fotobox...  bitte  warten", 1, (255, 255, 255))
             screen.blit(text_main, ((w - text_main.get_width()) // 2, (h - text_main.get_height()) // 2))
             pygame.display.update()  # needed, cause the main loop is quit
 
         elif screentype == "shutdown":
-            font2 = _make_font("Amatic-Bold.ttf", int(115 * scale))
+            font2 = _make_font("Amatic-Bold.ttf", int(120 * scale))
             screen.fill((0, 0, 0))
-            text_1 = font2.render("Fahre  Fotobox  herunter,  bitte  warten  und  erst", 1, (255, 255, 255))
-            text_2 = font2.render("ausschalten  wenn  Monitor  im  Standby!", 1, (255, 255, 255))
-            screen.blit(text_1, ((w - text_1.get_width()) // 2, (h // 2) - text_1.get_height()))
-            screen.blit(text_2, ((w - text_2.get_width()) // 2, (h // 2) + int(20 * scale)))
+            text_main = font2.render("Beende  die  Fotobox...  bitte  warten", 1, (255, 255, 255))
+            screen.blit(text_main, ((w - text_main.get_width()) // 2, (h - text_main.get_height()) // 2))
             pygame.display.update()  # needed, cause the main loop is quit
 
         else:

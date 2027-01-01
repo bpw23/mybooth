@@ -164,7 +164,9 @@ class cam_ctl(object):
             return False
         self.logger.info('CAM: Requesting autofocus before countdown')
         # Some drivers require live view to be active for AF.
-        self.set_config_value('actions', 'viewfinder', 1)
+        self._preview_viewfinder_set = False
+        if self.set_config_value('actions', 'viewfinder', 1):
+            self._preview_viewfinder_set = True
         paths = self.config.get('focus_widgets')
         if isinstance(paths, str):
             paths = [paths]
@@ -172,6 +174,9 @@ class cam_ctl(object):
             paths = ['main/actions/autofocusdrive',
                      'actions/autofocusdrive',
                      'autofocusdrive']
+        # Some drivers keep autofocusdrive at 1 after the first AF and ignore
+        # repeated writes of the same value. Reset it before every request.
+        self._set_widget_value(paths, 0)
         if self._set_widget_value(paths, self.config.get('focus_value', 1)):
             self.logger.info('CAM: Autofocus triggered')
             return True
@@ -184,6 +189,7 @@ class cam_ctl(object):
         if self._preview_compatible:
             # Resetting live view is required by some Canon drivers for AF at capture.
             self.set_config_value('actions', 'viewfinder', 0)
+            self._preview_viewfinder_set = False
             self._set_widget_value(('main/settings/output', 'settings/output'), 'Off')
 
         self.logger.info('CAM: Capturing image')
@@ -223,8 +229,7 @@ class cam_ctl(object):
         if not self._preview_compatible or not self._preview_active:
             return None
         if not self._preview_viewfinder_set:
-            self.set_config_value('actions', 'viewfinder', 1)
-            self._preview_viewfinder_set = True
+            self._preview_viewfinder_set = self.set_config_value('actions', 'viewfinder', 1)
         cam_file = self.slr_camera.capture_preview()
         image = Image.open(io.BytesIO(cam_file.get_data_and_size()))
         img_w, img_h = image.size
@@ -248,13 +253,15 @@ class cam_ctl(object):
             return False
         self._preview_active = True
         self._preview_data = None
-        self._preview_viewfinder_set = False
         self._last_preview_request = 0.0
         return True
 
     def stop_preview(self):
         self._preview_active = False
         self._preview_data = None
+        if self._preview_future is not None:
+            self._preview_future.cancel()
+            self._preview_future = None
 
     def update(self, time_passed, screen):
         '''Draw the newest preview frame without waiting for USB I/O.'''
@@ -295,7 +302,8 @@ class cam_ctl(object):
                 self._preview_data = None
 
         now = time.monotonic()
-        if self._preview_future is None and now - self._last_preview_request >= self._preview_interval:
+        if (self._preview_active and self._preview_future is None and
+                now - self._last_preview_request >= self._preview_interval):
             self._last_preview_request = now
             self._preview_future = self.executor.submit(self._get_preview_data)
 

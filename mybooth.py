@@ -118,8 +118,12 @@ mouse_visible = None
 try:
     while run:
         object_areas.clear()
+        hud_was_open = hud.help_open or hud.usb_open or hud.wifi_open
         for event in pygame.event.get():
-            if sm.active_state == "usb_check" and event.type in (
+            if hud.handle_event(event):
+                continue
+            if sm.active_state == "usb_check" and not (
+                    hud.help_open or hud.usb_open or hud.wifi_open) and event.type in (
                     pygame.KEYDOWN, pygame.USEREVENT,
                     pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
                 sm.skip_usb_check()
@@ -169,7 +173,7 @@ try:
             if event.type == pygame.MOUSEBUTTONUP:
                 # if the left button is released
                 if event.button == 1:
-                    if (set_debug or sm.active_state == "init") and sm.active_state != "settings":
+                    if (set_debug or sm.active_state == "init" or hud.help_open or hud.usb_open or hud.wifi_open) and sm.active_state != "settings":
                         usb_clicked = (
                             hud.usb_pill_rect is not None and hud.usb_pill_rect.collidepoint(event.pos)
                         )
@@ -269,7 +273,11 @@ try:
             run = False
             restart = True
 
-        desired_mouse_visible = _mouse_visible_for_state(sm.active_state, set_debug)
+        if hud_was_open and not hud.popup_open():
+            sm.redraw_current()
+
+        desired_mouse_visible = _mouse_visible_for_state(sm.active_state, set_debug) or (
+            hud.help_open or hud.usb_open or hud.wifi_open)
         if desired_mouse_visible != mouse_visible:
             try:
                 pygame.mouse.set_visible(desired_mouse_visible)
@@ -288,7 +296,8 @@ try:
                 objects.remove(o)
 
         # show hud in debug mode
-        if sm.active_state != "settings" and (set_debug or sm.active_state == "init"):
+        if sm.active_state != "settings" and (
+                set_debug or sm.active_state == "init" or hud_was_open or hud.popup_open()):
             hud.update()
 
         # refresh the complete screen so preview and countdown areas are always visible

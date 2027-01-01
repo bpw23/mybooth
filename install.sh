@@ -60,9 +60,20 @@ LOCK_FILE="$RUN_HOME/.mybooth.lock"
 USER_SYSTEMD_DIR="$RUN_HOME/.config/systemd/user"
 USER_SERVICE_FILE="$USER_SYSTEMD_DIR/mybooth.service"
 
+UPDATE_MODE=false
+if [[ -f "$INSTALL_DIR/mybooth.py" ]]; then
+    UPDATE_MODE=true
+    msg "🔄" "Bestehende Installation in $INSTALL_DIR erkannt (mybooth.py vorhanden) - Update-Modus."
+fi
+
 msg "⚙️" "Pruefe Installer-Voraussetzungen ..."
-sudo apt-get update
-sudo apt-get install -y git
+if [[ "$UPDATE_MODE" == false ]]; then
+    sudo apt-get update
+    sudo apt-get install -y git
+elif ! command -v git >/dev/null 2>&1; then
+    sudo apt-get update
+    sudo apt-get install -y git
+fi
 
 UPDATE_DIR="$(mktemp -d)"
 trap 'rm -rf "$UPDATE_DIR"' EXIT
@@ -84,8 +95,12 @@ if ((${#APT_PACKAGES[@]} == 0)); then
     exit 1
 fi
 
-msg "📦" "Installiere Systempakete ..."
-sudo apt-get install -y "${APT_PACKAGES[@]}"
+if [[ "$UPDATE_MODE" == false ]]; then
+    msg "📦" "Installiere Systempakete ..."
+    sudo apt-get install -y "${APT_PACKAGES[@]}"
+else
+    msg "ℹ️" "Update-Modus: Systempakete bleiben unveraendert."
+fi
 
 DESKTOP_DIR="$(sudo -u "$RUN_USER" env HOME="$RUN_HOME" xdg-user-dir DESKTOP 2>/dev/null || true)"
 if [[ -z "$DESKTOP_DIR" || "$DESKTOP_DIR" != /* ]]; then
@@ -96,42 +111,53 @@ if [[ -z "$DESKTOP_DIR" || "$DESKTOP_DIR" != /* ]]; then
 fi
 DESKTOP_FILE="$DESKTOP_DIR/mybooth.desktop"
 
-msg "🔌" "Richte USB-/GPIO-Rechte ein ..."
-for group in gpio plugdev dialout; do
-    if getent group "$group" >/dev/null; then
-        sudo usermod -a -G "$group" "$RUN_USER"
+if [[ "$UPDATE_MODE" == false ]]; then
+    msg "🔌" "Richte USB-/GPIO-Rechte ein ..."
+    for group in gpio plugdev dialout; do
+        if getent group "$group" >/dev/null; then
+            sudo usermod -a -G "$group" "$RUN_USER"
+        fi
+    done
+
+    # GVFS can claim the camera before mybooth and cause "Could not claim the USB device".
+    # Mask only this user's monitor; other GVFS backends remain untouched.
+    if [[ -S "$USER_RUNTIME_DIR/bus" ]]; then
+        sudo -u "$RUN_USER" env \
+            XDG_RUNTIME_DIR="$USER_RUNTIME_DIR" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=$USER_RUNTIME_DIR/bus" \
+            systemctl --user mask --now gvfs-gphoto2-volume-monitor.service >/dev/null 2>&1 || true
     fi
-done
+    sudo -u "$RUN_USER" mkdir -p "$USER_SYSTEMD_DIR"
+    sudo -u "$RUN_USER" ln -sfn /dev/null "$USER_SYSTEMD_DIR/gvfs-gphoto2-volume-monitor.service"
 
-# GVFS can claim the camera before mybooth and cause "Could not claim the USB device".
-# Mask only this user's monitor; other GVFS backends remain untouched.
-if [[ -S "$USER_RUNTIME_DIR/bus" ]]; then
-    sudo -u "$RUN_USER" env \
-        XDG_RUNTIME_DIR="$USER_RUNTIME_DIR" \
-        DBUS_SESSION_BUS_ADDRESS="unix:path=$USER_RUNTIME_DIR/bus" \
-        systemctl --user mask --now gvfs-gphoto2-volume-monitor.service >/dev/null 2>&1 || true
-fi
-sudo -u "$RUN_USER" mkdir -p "$USER_SYSTEMD_DIR"
-sudo -u "$RUN_USER" ln -sfn /dev/null "$USER_SYSTEMD_DIR/gvfs-gphoto2-volume-monitor.service"
-
-# Apply the libgphoto2 udev rules without retriggering all USB devices.
-if command -v udevadm >/dev/null 2>&1; then
-    sudo udevadm control --reload-rules
+    # Apply the libgphoto2 udev rules without retriggering all USB devices.
+    if command -v udevadm >/dev/null 2>&1; then
+        sudo udevadm control --reload-rules
+    fi
+else
+    msg "ℹ️" "Update-Modus: USB-/GPIO- und GVFS-Konfiguration bleibt unveraendert."
 fi
 
 msg "📁" "Kopiere Anwendung nach $INSTALL_DIR ..."
 sudo mkdir -p "$INSTALL_DIR"
+RSYNC_EXCLUDES=(
+    --exclude='.git/'
+    --exclude='.venv/'
+    --exclude='__pycache__/'
+    --exclude='*.log'
+    --exclude='config.json'
+    --exclude='counter.json'
+    --exclude='uploaded_files.json'
+    --exclude='uploaded_files.json.tmp'
+)
+if [[ "$(readlink -f "$LOCAL_SOURCE_DIR")" == "$(readlink -f "$INSTALL_DIR")" ]]; then
+    RSYNC_EXCLUDES+=(--exclude='install.sh')
+    msg "ℹ️" "App-Dateien werden aktualisiert; das laufende install.sh bleibt unveraendert."
+fi
 if [[ "$(readlink -f "$SOURCE_DIR")" != "$(readlink -f "$INSTALL_DIR")" ]]; then
-    sudo rsync -a \
-        --exclude='.git/' \
-        --exclude='.venv/' \
-        --exclude='__pycache__/' \
-        --exclude='*.log' \
-        --exclude='config.json' \
-        --exclude='counter.json' \
-        --exclude='uploaded_files.json' \
-        --exclude='uploaded_files.json.tmp' \
-        "$SOURCE_DIR/" "$INSTALL_DIR/"
+    sudo rsync -a "${RSYNC_EXCLUDES[@]}" "$SOURCE_DIR/" "$INSTALL_DIR/"
+else
+    msg "ℹ️" "Quelle und Ziel sind identisch; Dateikopie uebersprungen."
 fi
 if [[ ! -f "$INSTALL_DIR/config.json" ]]; then
     if [[ -f "$LOCAL_SOURCE_DIR/config.json" ]]; then
@@ -149,9 +175,30 @@ if [[ ! -x "$VENV_DIR/bin/python" ]]; then
     sudo -u "$RUN_USER" python3 -m venv --system-site-packages "$VENV_DIR"
 fi
 
+UPGRADE_PYTHON=false
+if [[ "$UPDATE_MODE" == true ]]; then
+    msg "❓" "Update-Modus: Python-Pakete der vorhandenen Umgebung behandeln."
+    msg "❓" "Alle Python-Pakete installieren/aktualisieren? [j/N]"
+    read -r -p "Antwort: " REPLY || REPLY=""
+    case "$REPLY" in
+        [jJ]|[jJ][aA]|[jJ][aA][hH]|[yY]|[yY][eE][sS]) UPGRADE_PYTHON=true ;;
+    esac
+    if [[ "$UPGRADE_PYTHON" == false ]]; then
+        msg "ℹ️" "Bestehende Python-Pakete bleiben unveraendert; nur fehlende Pakete werden installiert."
+    fi
+fi
+
 msg "📦" "Installiere Python-Pakete ..."
-sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --upgrade pip setuptools wheel
-sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check -r "$INSTALL_DIR/requirements.txt"
+if [[ "$UPDATE_MODE" == true && "$UPGRADE_PYTHON" == false ]]; then
+    sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check -r "$INSTALL_DIR/requirements.txt"
+else
+    sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --upgrade pip setuptools wheel
+    if [[ "$UPDATE_MODE" == true ]]; then
+        sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check --upgrade -r "$INSTALL_DIR/requirements.txt"
+    else
+        sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -m pip install --disable-pip-version-check -r "$INSTALL_DIR/requirements.txt"
+    fi
+fi
 msg "📷" "Pruefe gphoto2-Python-Bindings ..."
 if ! sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -c 'import gphoto2 as gp; gp.Camera; gp.check_result'; then
     msg "❌" "gphoto2 Python-Bindings sind nicht verfuegbar oder nicht kompatibel." >&2
@@ -159,6 +206,14 @@ if ! sudo -u "$RUN_USER" "$VENV_DIR/bin/python" -c 'import gphoto2 as gp; gp.Cam
 fi
 
 sudo -u "$RUN_USER" mkdir -p "$RUN_HOME/Pictures/fotobox/raw" "$RUN_HOME/Pictures/fotobox/complete"
+
+if [[ "$UPDATE_MODE" == true ]]; then
+    msg "🏷️" "Installierte GitHub-Version: $GITHUB_VERSION"
+    msg "✅" "Update abgeschlossen. Systemkonfiguration blieb unveraendert."
+    msg "🚀" "Fotobox neu starten: systemctl --user restart mybooth.service"
+    msg "📄" "Log: $INSTALL_DIR/mybooth.log"
+    exit 0
+fi
 
 # Remove the old system service so it cannot start a second instance.
 if [[ -f "$OLD_SERVICE_FILE" ]]; then
