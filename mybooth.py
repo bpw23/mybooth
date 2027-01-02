@@ -49,6 +49,36 @@ netctl = net_ctl(logger, config['net_check_url'], config['net_check_timeout'])
 pygame.init()
 pygame.font.init()
 
+
+def _show_start_splash(screen):
+    w, h = screen.get_size()
+    screen.fill((0, 0, 0))
+    title_font = pygame.font.SysFont("", max(36, int(h * 0.065)))
+    title = title_font.render("mybooth Fotobox startet ...", True, (255, 255, 255))
+    screen.blit(title, ((w - title.get_width()) // 2, int(h * 0.42)))
+    hint_font = pygame.font.SysFont("", max(24, int(h * 0.035)))
+    hint = hint_font.render("Bitte warten ...", True, (220, 220, 220))
+    screen.blit(hint, ((w - hint.get_width()) // 2, int(h * 0.42) + title.get_height() + 20))
+    pygame.display.update()
+
+
+# Create the pygame surface before camera initialization so the start menu gives feedback.
+logger.info('SCREEN: setting up screen')
+w = pygame.display.Info().current_w
+h = pygame.display.Info().current_h
+size = w, h
+if config['start_fullscreen']:
+    screen = pygame.display.set_mode((size), pygame.FULLSCREEN)
+else:
+    screen = pygame.display.set_mode((size))
+
+if not pygame.display.get_init():
+    logger.error("DISPLAY: screen init failed!")
+    sys.exit()
+
+pygame.display.set_caption('mybooth - a simple python photobooth app')
+_show_start_splash(screen)
+
 #loadconfig()
 set_debug = config['debug_mode']
 path_to_pics = str(Path.home()) + config['path_to_pics']
@@ -82,22 +112,6 @@ def _mouse_visible_for_state(state, debug):
     return debug
 
       
-# set pygame screen mode
-logger.info('SCREEN: setting up screen')
-w = pygame.display.Info().current_w
-h = pygame.display.Info().current_h
-size = w, h
-if config['start_fullscreen']:
-    screen = pygame.display.set_mode((size) ,pygame.FULLSCREEN)
-else:
-    screen = pygame.display.set_mode((size))
-
-if not pygame.display.get_init():
-    logger.error("DISPLAY: screen init failed!")
-    sys.exit()
-    
-pygame.display.set_caption('mybooth - a simple python photobooth app')
-
 # start state machine and show first screen
 sm=StateMachine(screen,path_to_pics, camera, netctl, logger, objects, object_areas, config)
 sm.activate("startup" if demo_mode else "usb_check")
@@ -111,7 +125,6 @@ if set_debug:
 
 # main loop
 run = True
-shutdown = False
 restart = False
 mouse_visible = None
 
@@ -191,7 +204,6 @@ try:
                             hud.close_usb()
                             hud.close_wifi()
                             run = False
-                            shutdown = True
                             continue
                         if hud.settings_rect.collidepoint(event.pos):
                             hud.close_help()
@@ -307,28 +319,19 @@ except Exception:
     raise
     
             
-# exit
-if shutdown and not demo_mode:
-    sm.activate("shutdown")
-    time.sleep(5)
-else:
-    sm.activate("quit")
-    
+# exit: close only the application, never power off the Raspberry Pi.
+sm.activate("quit")
+
 close_gpio()
 sm.close()
 camera.close()
 netctl.quit()
+pygame.quit()
 logger.info("mybooth quit --------------------------------------------------")
 
 if restart:
     sys.exit(1)
-
-if shutdown and not demo_mode:
-    #subprocess.call(["sudo poweroff"])
-    os.system("sudo shutdown -P now");
-    print("Fahre die Fotobox runter. Bitte mit dem ausschlaten warten bis der Bildschirm sich abschaltet!") 
-else:
-    sys.exit()
+sys.exit()
 
 
    

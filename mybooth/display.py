@@ -825,17 +825,17 @@ class show(object):
 
         if screentype == "usb_check":
             screen.fill((0, 0, 0))
-            draw_text('Kein USB-Stick erkannt', 'Amatic-Bold.ttf', int(90 * scale),
+            draw_text('Kein USB-Stick erkannt', '', int(90 * scale),
                       (255, 255, 255), 'center', int(h * 0.20), screen)
             draw_text('Du kannst ohne Stick fortfahren.',
-                      'Amatic-Bold.ttf', int(45 * scale), (255, 255, 255), 'center', int(h * 0.40), screen)
+                      '', int(45 * scale), (255, 255, 255), 'center', int(h * 0.40), screen)
             draw_text('Bilder werden auf der Fotobox gespeichert.',
-                      'Amatic-Bold.ttf', int(45 * scale), (255, 255, 255), 'center', int(h * 0.51), screen)
+                      '', int(45 * scale), (255, 255, 255), 'center', int(h * 0.51), screen)
             draw_text('Beliebige Taste drücken, um fortzufahren.',
-                      'Amatic-Bold.ttf', int(45 * scale), (255, 255, 255), 'center', int(h * 0.64), screen)
+                      '', int(45 * scale), (255, 255, 255), 'center', int(h * 0.64), screen)
             draw_text('Beim Einstecken startet die App automatisch.',
-                      'Amatic-Bold.ttf', int(38 * scale), (255, 255, 255), 'center', int(h * 0.77), screen)
-            pygame.display.update()
+                      '', int(38 * scale), (255, 255, 255), 'center', int(h * 0.77), screen)
+            pygame.display.flip()
 
         elif screentype == "startup":
             screen.fill((0, 0, 0))
@@ -1065,13 +1065,6 @@ class show(object):
             screen.blit(text_main, ((w - text_main.get_width()) // 2, (h - text_main.get_height()) // 2))
 
         elif screentype == "quit":
-            font2 = _make_font("Amatic-Bold.ttf", int(120 * scale))
-            screen.fill((0, 0, 0))
-            text_main = font2.render("Beende  die  Fotobox...  bitte  warten", 1, (255, 255, 255))
-            screen.blit(text_main, ((w - text_main.get_width()) // 2, (h - text_main.get_height()) // 2))
-            pygame.display.update()  # needed, cause the main loop is quit
-
-        elif screentype == "shutdown":
             font2 = _make_font("Amatic-Bold.ttf", int(120 * scale))
             screen.fill((0, 0, 0))
             text_main = font2.render("Beende  die  Fotobox...  bitte  warten", 1, (255, 255, 255))

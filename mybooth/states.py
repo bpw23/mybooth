@@ -32,6 +32,7 @@ class StateMachine(object):
         self.pic_nr = 0
         self.last_pic = ''
         self.camera = camera
+        self.net = net
         self.show = show(net, camera, object_areas, logger, config)
         self.logger = logger
         self.objects = objects
@@ -209,7 +210,7 @@ class StateMachine(object):
         elif state == 'processing':
             self.show.screen(self.screen, 'processing', self.pic_nr)
         elif state in ('usb_check', 'startup', 'init', 'take_photo', 'countdown',
-                       'upload', 'qr_download', 'error', 'quit', 'shutdown'):
+                       'upload', 'qr_download', 'error', 'quit'):
             self.show.screen(self.screen, state)
 
     def _request_ftp_info(self):
@@ -467,11 +468,6 @@ class StateMachine(object):
             self.active_state = 'quit'
             self.camera.stop_preview()
             self.show.screen(self.screen, 'quit')
-
-        elif state == 'shutdown':
-            self.active_state = 'shutdown'
-            self.camera.stop_preview()
-            self.show.screen(self.screen, 'shutdown')
 
         return self.active_state
 
