@@ -31,6 +31,24 @@ msg() {
   box "$icon $*"
 }
 
+write_launcher() {
+  local output="$1"
+  cat >"$output" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=mybooth Fotobox
+Comment=Fotobox starten
+Exec=/usr/bin/env sh -c 'systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_RUNTIME_DIR 2>/dev/null; exec systemctl --user start mybooth.service'
+Path=$INSTALL_DIR
+Icon=$INSTALL_DIR/images/camera2.png
+Terminal=false
+Categories=Graphics;Utility;
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
+EOF
+}
+
 SOURCE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LOCAL_SOURCE_DIR="$SOURCE_DIR"
 INSTALL_DIR="${1:-/opt/mybooth}"
@@ -59,6 +77,8 @@ AUTOSTART_FILE="$AUTOSTART_DIR/mybooth.desktop"
 LOCK_FILE="$RUN_HOME/.mybooth.lock"
 USER_SYSTEMD_DIR="$RUN_HOME/.config/systemd/user"
 USER_SERVICE_FILE="$USER_SYSTEMD_DIR/mybooth.service"
+MENU_APPLICATIONS_DIR="$RUN_HOME/.local/share/applications"
+MENU_FILE="$MENU_APPLICATIONS_DIR/mybooth.desktop"
 
 UPDATE_MODE=false
 if [[ -f "$INSTALL_DIR/mybooth.py" ]]; then
@@ -207,9 +227,17 @@ fi
 
 sudo -u "$RUN_USER" mkdir -p "$RUN_HOME/Pictures/fotobox/raw" "$RUN_HOME/Pictures/fotobox/complete"
 
+msg "🖥️" "Erstelle Startmenü-Eintrag ..."
+MENU_TMP="$(mktemp)"
+write_launcher "$MENU_TMP"
+sudo -u "$RUN_USER" mkdir -p "$MENU_APPLICATIONS_DIR"
+sudo -u "$RUN_USER" install -m 644 "$MENU_TMP" "$MENU_FILE"
+rm -f "$MENU_TMP"
+
 if [[ "$UPDATE_MODE" == true ]]; then
     msg "🏷️" "Installierte GitHub-Version: $GITHUB_VERSION"
-    msg "✅" "Update abgeschlossen. Systemkonfiguration blieb unveraendert."
+    msg "✅" "Update abgeschlossen. Systemdienst und Autostart blieben unveraendert."
+    msg "🖥️" "Startmenü: $MENU_FILE"
     msg "🚀" "Fotobox neu starten: systemctl --user restart mybooth.service"
     msg "📄" "Log: $INSTALL_DIR/mybooth.log"
     exit 0
@@ -246,20 +274,7 @@ rm -f "$USER_SERVICE_TMP"
 
 msg "🖥️" "Erstelle Desktop-Starter und Autostart mit Kamera-Icon ..."
 DESKTOP_TMP="$(mktemp)"
-cat >"$DESKTOP_TMP" <<EOF
-[Desktop Entry]
-Version=1.0
-Type=Application
-Name=mybooth Fotobox
-Comment=Fotobox starten
-Exec=/usr/bin/env sh -c 'systemctl --user import-environment DISPLAY WAYLAND_DISPLAY XAUTHORITY XDG_RUNTIME_DIR 2>/dev/null; exec systemctl --user start mybooth.service'
-Path=$INSTALL_DIR
-Icon=$INSTALL_DIR/images/camera2.png
-Terminal=false
-Categories=Graphics;
-StartupNotify=false
-X-GNOME-Autostart-enabled=true
-EOF
+write_launcher "$DESKTOP_TMP"
 sudo -u "$RUN_USER" mkdir -p "$DESKTOP_DIR" "$AUTOSTART_DIR"
 sudo -u "$RUN_USER" install -m 755 "$DESKTOP_TMP" "$DESKTOP_FILE"
 if [[ "${2:-}" == "--no-start" ]]; then
@@ -297,6 +312,7 @@ msg "🚀" "Start: systemctl --user start mybooth.service"
 msg "🐍" "Direktstart: $VENV_DIR/bin/python $INSTALL_DIR/mybooth.py"
 msg "ℹ️" "Status: systemctl --user status mybooth.service"
 msg "🖥️" "Desktop: $DESKTOP_FILE"
+msg "🖥️" "Startmenü: $MENU_FILE"
 msg "📄" "Log: $INSTALL_DIR/mybooth.log"
 msg "⚠️" "Hinweis: Bitte einmal neu starten, damit die USB-Gruppenrechte und GVFS-Maskierung vollständig greifen."
 msg "📷" "Kamera: gphoto2 --auto-detect && gphoto2 --list-config"

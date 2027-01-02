@@ -52,6 +52,7 @@ class StateMachine(object):
         self._startup_finished = False
         self._startup_notice_until = 0
         self._usb_check_next = 0
+        self._usb_check_not_before = 0.0
         self.settings_view = getattr(self.show, 'settings_view', None)
         self.ftp_info = None
         self.settings_status = ''
@@ -78,7 +79,7 @@ class StateMachine(object):
             return False
 
     def skip_usb_check(self):
-        if self.active_state == 'usb_check':
+        if self.active_state == 'usb_check' and time.monotonic() >= self._usb_check_not_before:
             self.activate('startup')
 
     def _update_usb_check(self):
@@ -364,6 +365,7 @@ class StateMachine(object):
                 return self.active_state
             self.active_state = 'usb_check'
             self._usb_check_next = time.monotonic() + 0.5
+            self._usb_check_not_before = time.monotonic() + 2.0
             self.show.screen(self.screen, 'usb_check')
 
         elif state == 'startup':

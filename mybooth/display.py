@@ -21,6 +21,18 @@ def load_image(filename, w=0, h=0):
     if w > 0 and h > 0:     #scale image if value set
         image = pygame.transform.scale(image, (w,h))
     return image
+
+
+def _picture_from_pillow(filename, size=None):
+    with Image.open(filename) as pil_img:
+        rgb_img = pil_img.convert("RGB")
+        if size is not None:
+            try:
+                resample = Image.Resampling.LANCZOS
+            except AttributeError:
+                resample = Image.LANCZOS
+            rgb_img = rgb_img.resize(size, resample)
+        return pygame.image.fromstring(rgb_img.tobytes(), rgb_img.size, rgb_img.mode)
  
 
 def blit_image(filename, surface, pos_x, pos_y, w=0, h=0): 
@@ -814,11 +826,15 @@ class show(object):
         if screentype == "usb_check":
             screen.fill((0, 0, 0))
             draw_text('Kein USB-Stick erkannt', 'Amatic-Bold.ttf', int(90 * scale),
-                      (255, 255, 255), 'center', int(h * 0.26), screen)
-            draw_text('Zum Überspringen eine beliebige Taste drücken.',
-                      'Amatic-Bold.ttf', int(45 * scale), (255, 255, 255), 'center', int(h * 0.45), screen)
-            draw_text('Beim Einstecken eines Sticks startet die Anwendung automatisch.',
-                      'Amatic-Bold.ttf', int(45 * scale), (255, 255, 255), 'center', int(h * 0.56), screen)
+                      (255, 255, 255), 'center', int(h * 0.20), screen)
+            draw_text('Du kannst ohne Stick fortfahren.',
+                      'Amatic-Bold.ttf', int(45 * scale), (255, 255, 255), 'center', int(h * 0.40), screen)
+            draw_text('Bilder werden auf der Fotobox gespeichert.',
+                      'Amatic-Bold.ttf', int(45 * scale), (255, 255, 255), 'center', int(h * 0.51), screen)
+            draw_text('Beliebige Taste drücken, um fortzufahren.',
+                      'Amatic-Bold.ttf', int(45 * scale), (255, 255, 255), 'center', int(h * 0.64), screen)
+            draw_text('Beim Einstecken startet die App automatisch.',
+                      'Amatic-Bold.ttf', int(38 * scale), (255, 255, 255), 'center', int(h * 0.77), screen)
             pygame.display.update()
 
         elif screentype == "startup":
@@ -900,10 +916,7 @@ class show(object):
                     raw_pic = pygame.image.load(picture)
                 except Exception as exc:
                     self.logger.warning(f"SHOW: pygame.image.load failed ({exc}); using Pillow fallback")
-                    with Image.open(picture) as pil_img:
-                        rgb_img = pil_img.convert("RGB")
-                        raw_pic = pygame.image.fromstring(
-                            rgb_img.tobytes(), rgb_img.size, rgb_img.mode)
+                    raw_pic = _picture_from_pillow(picture)
                 self.picture_path = picture
                 self._picture_screen_size = (w, h)
                 raw_size = raw_pic.get_rect().size
@@ -918,9 +931,13 @@ class show(object):
                     target_h = max(1, int(target_w / self.pic_format))
                 try:
                     self.picture = pygame.transform.smoothscale(raw_pic, (target_w, target_h))
-                except Exception as exc:
-                    self.logger.warning(f"SHOW: smoothscale failed ({exc}); using scale fallback")
-                    self.picture = pygame.transform.scale(raw_pic, (target_w, target_h))
+                except Exception as smooth_exc:
+                    self.logger.warning(f"SHOW: smoothscale failed ({smooth_exc}); trying scale fallback")
+                    try:
+                        self.picture = pygame.transform.scale(raw_pic, (target_w, target_h))
+                    except Exception as scale_exc:
+                        self.logger.warning(f"SHOW: pygame scaling failed ({scale_exc}); using Pillow fallback")
+                        self.picture = _picture_from_pillow(picture, (target_w, target_h))
                 self.pic_size = self.picture.get_rect().size
 
             font2 = _make_font("Amatic-Bold.ttf", int(95 * scale))
